@@ -5,6 +5,7 @@
 @using StartDevOps.Models
 @inject TaskService TaskService
 @inject VmService VmService
+@inject NavigationManager Nav
 
 <div class="page-tasks">
     <div class="tasks-header">
@@ -16,7 +17,7 @@
     {
         <div class="tasks-loading">Загрузка задач...</div>
     }
-    else if (_tasks.Count == 0)
+    else if (_tasks.Count == 0 && _labs.Count == 0)
     {
         <div class="tasks-empty">
             <i class="fas fa-inbox"></i>
@@ -27,6 +28,23 @@
     else if (_selectedTask == null)
     {
         <div class="task-list">
+            @foreach (var lab in _labs)
+            {
+                <div class="task-card lab-card" @onclick="() => OpenLab(lab.Id)">
+                    <div class="task-card-icon lab-icon">
+                        <i class="fas fa-flask"></i>
+                    </div>
+                    <div class="task-card-info">
+                        <h3>@lab.Title</h3>
+                        <p>@FirstLine(lab.Description)</p>
+                    </div>
+                    <div class="task-card-meta">
+                        <span class="badge lab-badge"><i class="fas fa-layer-group"></i> @lab.GetTaskIds().Count задач · ВМ не сбрасывается</span>
+                        <i class="fas fa-chevron-right"></i>
+                    </div>
+                </div>
+            }
+
             @foreach (var task in _tasks)
             {
                 <div class="task-card" @onclick="() => SelectTask(task.Id)">
@@ -116,6 +134,7 @@
     [Parameter] public int? TaskId { get; set; }
 
     private List<PracticeTask> _tasks = new();
+    private List<Laboratory> _labs = new();
     private PracticeTask? _selectedTask;
     private List<CheckResult> _results = new();
     private bool _loading = true;
@@ -139,9 +158,17 @@
     private async Task LoadTasks()
     {
         _loading = true;
-        _tasks = await TaskService.GetAllAsync();
+        // В списке — только самостоятельные задачи; задачи из лабораторных скрыты,
+        // сама лабораторная отображается как единый элемент списка
+        _tasks = await TaskService.GetStandaloneTasksAsync();
+        _labs = await TaskService.GetLabsAsync();
         _loading = false;
         StateHasChanged();
+    }
+
+    private void OpenLab(int labId)
+    {
+        Nav.NavigateTo($"/labs/{labId}");
     }
 
     private void SelectTask(int id)

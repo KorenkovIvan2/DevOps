@@ -38,6 +38,26 @@ public class TaskService
         return await db.Tasks.OrderBy(t => t.Id).ToListAsync();
     }
 
+    /// <summary>
+    /// Список для страницы «Задачи»: только самостоятельные задачи
+    /// (не входящие в лабораторные) и сами лабораторные как единые элементы.
+    /// </summary>
+    public async Task<List<PracticeTask>> GetStandaloneTasksAsync()
+    {
+        using var db = _dbFactory.CreateDbContext();
+        return await db.Tasks.Where(t => t.LabId == null).OrderBy(t => t.Id).ToListAsync();
+    }
+
+    /// <summary>Задачи, входящие в лабораторную, в порядке выполнения.</summary>
+    public async Task<List<PracticeTask>> GetLabTasksAsync(int labId)
+    {
+        using var db = _dbFactory.CreateDbContext();
+        return await db.Tasks
+            .Where(t => t.LabId == labId)
+            .OrderBy(t => t.LabOrder).ThenBy(t => t.Id)
+            .ToListAsync();
+    }
+
     public async Task<PracticeTask?> GetByIdAsync(int id)
     {
         using var db = _dbFactory.CreateDbContext();
@@ -73,8 +93,101 @@ public class TaskService
         if (existing == null) return false;
 
         db.Tasks.Remove(existing);
+
+        // Убираем ссылку на удаляемую задачу из всех лабораторных
+        var labs = await db.Laboratories.ToListAsync();
+        foreach (var lab in labs)
+        {
+            var ids = lab.GetTaskIds();
+            if (ids.Remove(id))
+            {
+                lab.TaskIds = ids;
+                db.Entry(lab).State = EntityState.Modified;
+            }
+        }
+
         await db.SaveChangesAsync();
         return true;
+    }
+
+    // ---------- Лабораторные (CRUD) ----------
+
+    public async Task<List<Laboratory>> GetLabsAsync()
+    {
+        using var db = _dbFactory.CreateDbContext();
+        return await db.Laboratories.OrderBy(l => l.Id).ToListAsync();
+    }
+
+    public async Task<Laboratory?> GetLabByIdAsync(int id)
+    {
+        using var db = _dbFactory.CreateDbContext();
+        return await db.Laboratories.FindAsync(id);
+    }
+
+    public async Task<Laboratory> CreateLabAsync(Laboratory lab)
+    {
+        using var db = _dbFactory.CreateDbContext();
+        lab.CreatedAt = DateTime.UtcNow;
+        db.Laboratories.Add(lab);
+        await db.SaveChangesAsync();
+        await SyncLabTasksAsync(db, lab);
+        await db.SaveChangesAsync();
+        return lab;
+    }
+
+    public async Task<bool> UpdateLabAsync(Laboratory lab)
+    {
+        using var db = _dbFactory.CreateDbContext();
+        var existing = await db.Laboratories.FindAsync(lab.Id);
+        if (existing == null) return false;
+
+        existing.Title = lab.Title;
+        existing.Description = lab.Description;
+        existing.TaskIdsJson = lab.TaskIdsJson;
+        await SyncLabTasksAsync(db, existing);
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<bool> DeleteLabAsync(int id)
+    {
+        using var db = _dbFactory.CreateDbContext();
+        var existing = await db.Laboratories.FindAsync(id);
+        if (existing == null) return false;
+
+        // Задачи лабораторной становятся обычными самостоятельными задачами
+        var tasks = await db.Tasks.Where(t => t.LabId == id).ToListAsync();
+        foreach (var t in tasks)
+        {
+            t.LabId = null;
+            t.LabOrder = 0;
+        }
+
+        db.Laboratories.Remove(existing);
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    /// <summary>Проставляет у задач ссылки LabId/LabOrder согласно списку лабораторной.</summary>
+    private static async Task SyncLabTasksAsync(AppDbContext db, Laboratory lab)
+    {
+        var ids = lab.GetTaskIds();
+        var tasks = await db.Tasks.Where(t => t.LabId == lab.Id || ids.Contains(t.Id)).ToListAsync();
+
+        foreach (var t in tasks)
+        {
+            var order = ids.IndexOf(t.Id);
+            if (order >= 0)
+            {
+                t.LabId = lab.Id;
+                t.LabOrder = order + 1;
+            }
+            else
+            {
+                t.LabId = null;
+                t.LabOrder = 0;
+            }
+        }
     }
 
     // ---------- Проверка ----------
@@ -164,12 +277,19 @@ public class TaskService
 
     // ---------- Демо-данные ----------
 
-    /// <summary>Создаёт пример задачи «Создание папки», если база пуста.</summary>
+    /// <summary>
+    /// Создаёт примеры, если база пуста:
+    /// 1. Самостоятельную задачу «Создание папки» (ВМ при запуске — новая).
+    /// 2. Лабораторную «Работа с файлами и директориями» из трёх задач
+    ///    (ВМ между задачами не очищается: каждая следующая задача
+    ///    выполняется поверх результата предыдущей).
+    /// </summary>
     public async Task SeedExampleTaskAsync()
     {
         using var db = _dbFactory.CreateDbContext();
         if (await db.Tasks.AnyAsync()) return;
 
+        // ----- Пример самостоятельной задачи -----
         var example = new PracticeTask
         {
             Title = "Создание папки",
@@ -192,6 +312,77 @@ public class TaskService
         };
 
         db.Tasks.Add(example);
+
+        // ----- Пример лабораторной: ВМ НЕ очищается между задачами -----
+        var lab = new Laboratory
+        {
+            Title = "Лабораторная: работа с файлами и директориями",
+            Description =
+                "Практикуем базовые файловые операции Linux. Задачи выполняются последовательно\n" +
+                "на одной и той же виртуальной машине: ВМ между задачами НЕ очищается,\n" +
+                "поэтому решение каждой следующей задачи базируется на решении предыдущей.\n\n" +
+                "Порядок выполнения:\n" +
+                "1. Создайте папку\n" +
+                "2. Создайте файл и запишите в него результат команды ls -la\n" +
+                "3. Переименуйте файл\n\n" +
+                "Открывайте задачи по порядку и нажимайте «Проверить» после каждой.",
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Laboratories.Add(lab);
+        await db.SaveChangesAsync(); // получаем lab.Id
+
+        var labTasks = new List<PracticeTask>
+        {
+            new PracticeTask
+            {
+                Title = "Шаг 1. Создание папки",
+                Description =
+                    "В домашней директории виртуальной машины создайте папку с именем \"lab\".\n\n" +
+                    "Команда для справки: mkdir\n" +
+                    "Эта папка понадобится в следующих задачах лабораторной.",
+                LabId = lab.Id,
+                LabOrder = 1,
+                CheckScripts = new List<string>
+                {
+                    "[ -d \"$HOME/lab\" ] && echo 'Папка lab найдена' || { echo 'Папка lab не найдена'; exit 1; }"
+                }
+            },
+            new PracticeTask
+            {
+                Title = "Шаг 2. Файл со списком содержимого",
+                Description =
+                    "Внутри папки \"lab\" создайте файл listing.txt и запишите в него\n" +
+                    "результат команды ls -la (подсказка: перенаправление вывода >).\n\n" +
+                    "Пример: ls -la > lab/listing.txt\n" +
+                    "Папка \"lab\" была создана в предыдущей задаче — ВМ не сбрасывается.",
+                LabId = lab.Id,
+                LabOrder = 2,
+                CheckScripts = new List<string>
+                {
+                    "[ -f \"$HOME/lab/listing.txt\" ] && echo 'Файл lab/listing.txt найден' || { echo 'Файл lab/listing.txt не найден'; exit 1; }",
+                    "grep -qE '^total [0-9]+' \"$HOME/lab/listing.txt\" && echo 'В файле есть вывод ls -la' || { echo 'Похоже, в файле нет результата ls -la'; exit 1; }"
+                }
+            },
+            new PracticeTask
+            {
+                Title = "Шаг 3. Переименование файла",
+                Description =
+                    "Переименуйте файл \"lab/listing.txt\" в \"lab/directory-list.txt\"\n" +
+                    "(команда mv). Файл был создан в предыдущей задаче лабораторной.\n\n" +
+                    "Старый файл \"listing.txt\" остаться не должен.",
+                LabId = lab.Id,
+                LabOrder = 3,
+                CheckScripts = new List<string>
+                {
+                    "[ -f \"$HOME/lab/directory-list.txt\" ] && echo 'Файл directory-list.txt найден' || { echo 'Файл directory-list.txt не найден'; exit 1; }",
+                    "[ ! -e \"$HOME/lab/listing.txt\" ] && echo 'Старый файл отсутствует — переименован корректно' || { echo 'Файл listing.txt всё ещё существует'; exit 1; }"
+                }
+            }
+        };
+
+        db.Tasks.AddRange(labTasks);
+        lab.TaskIds = labTasks.Select(t => t.Id).ToList();
+        db.Entry(lab).State = EntityState.Modified;
         await db.SaveChangesAsync();
     }
 }

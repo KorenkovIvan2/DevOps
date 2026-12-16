@@ -19,6 +19,16 @@ public class PracticeTask
     /// <summary>Bash-скрипты проверки ответа, сериализованные в JSON (хранение в SQLite)</summary>
     public string CheckScriptsJson { get; set; } = "[]";
 
+    /// <summary>
+    /// Идентификатор лабораторной, в которую входит задача (null — обычная самостоятельная задача).
+    /// Задачи, входящие в лабораторную, не отображаются в общем списке задач:
+    /// список формирует Laboratory.LabTaskIds.
+    /// </summary>
+    public int? LabId { get; set; }
+
+    /// <summary>Порядковый номер задачи внутри лабораторной (начиная с 1)</summary>
+    public int LabOrder { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>Список bash-скриптов проверки (каждый скрипт — отдельная проверка)</summary>

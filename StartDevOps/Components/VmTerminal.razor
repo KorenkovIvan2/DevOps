@@ -88,6 +88,12 @@
     /// <summary>Уникальный id блока вывода (для автоскролла, если используется JS)</summary>
     [Parameter] public string OutputElementId { get; set; } = "terminal-output";
 
+    /// <summary>
+    /// true — при запуске ВМ создаётся «новая» машина (рабочая директория очищается).
+    /// false — состояние ВМ сохраняется между запусками (используется в лабораторных).
+    /// </summary>
+    [Parameter] public bool ResetOnStart { get; set; } = true;
+
     [Inject] private VmService VmService { get; set; } = default!;
     [Inject] private TerminalService TerminalService { get; set; } = default!;
 
@@ -124,7 +130,10 @@
         try
         {
             _outputLines.Clear();
-            await VmService.StartAsync();
+            if (ResetOnStart)
+                await VmService.StartAsync();
+            else
+                await VmService.StartKeepStateAsync();
             _vmStartTime = DateTime.UtcNow;
             UpdateRemaining();
             EnsureTimer();

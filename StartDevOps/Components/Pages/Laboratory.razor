@@ -1,0 +1,206 @@
+@page "/labs/{LabId:int}"
+@rendermode InteractiveServer
+@using StartDevOps.Services
+@using StartDevOps.Models
+@inject TaskService TaskService
+@inject VmService VmService
+
+<div class="page-tasks">
+    <div class="tasks-header">
+        <h1><i class="fas fa-flask"></i> Лабораторная</h1>
+        <p>Задачи выполняются последовательно на одной ВМ — она не очищается между задачами</p>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="tasks-loading">Загрузка лабораторной...</div>
+    }
+    else if (_lab == null)
+    {
+        <div class="tasks-empty">
+            <i class="fas fa-inbox"></i>
+            <h2>Лабораторная не найдена</h2>
+            <p>Вернитесь в раздел <a href="/tasks"><i class="fas fa-tasks"></i> Задачи</a></p>
+        </div>
+    }
+    else
+    {
+        <button class="btn btn-secondary btn-sm back-btn" @onclick='() => Nav.NavigateTo("/tasks")'>
+            <i class="fas fa-arrow-left"></i> К списку задач
+        </button>
+
+        <div class="task-workspace">
+            <div class="task-detail">
+                <div class="task-detail-card lab-info-card">
+                    <h2><i class="fas fa-flask"></i> @_lab.Title</h2>
+                    <div class="task-description">@_lab.Description</div>
+                </div>
+
+                <div class="lab-steps">
+                    @for (int i = 0; i < _steps.Count; i++)
+                    {
+                        var idx = i;
+                        var step = _steps[idx];
+                        <div class="lab-step @(idx == _currentIndex ? "active" : "") @(step.Done ? "done" : "")">
+                            <div class="lab-step-head" @onclick="() => SelectStep(idx)">
+                                <span class="lab-step-num">@(idx + 1)</span>
+                                <span class="lab-step-title">@step.Task.Title</span>
+                                @if (step.Done)
+                                {
+                                    <span class="lab-step-check"><i class="fas fa-check-circle"></i></span>
+                                }
+                            </div>
+
+                            @if (idx == _currentIndex)
+                            {
+                                <div class="lab-step-body">
+                                    <div class="task-description">@step.Task.Description</div>
+
+                                    <div class="task-actions">
+                                        <button class="btn btn-primary" @onclick="RunChecks"
+                                                disabled="@(_isChecking || !VmService.IsRunning)">
+                                            <i class="fas fa-play-circle"></i>
+                                            @(_isChecking ? "Проверка..." : "Проверить")
+                                        </button>
+                                        @if (!VmService.IsRunning)
+                                        {
+                                            <span class="vm-hint"><i class="fas fa-info-circle"></i> Сначала запустите виртуальную машину справа</span>
+                                        }
+                                    </div>
+
+                                    @if (step.Results.Count > 0)
+                                    {
+                                        var passed = step.Results.Count(r => r.Passed);
+                                        <div class="check-summary @(passed == step.Results.Count ? "success" : "fail")">
+                                            <i class="fas @(passed == step.Results.Count ? "fa-check-circle" : "fa-exclamation-circle")"></i>
+                                            @if (passed == step.Results.Count)
+                                            {
+                                                <span>Шаг выполнен! Все проверки пройдены (@passed/@step.Results.Count) 🎉 Переходите к следующему шагу.</span>
+                                            }
+                                            else
+                                            {
+                                                <span>Пройдено проверок: @passed из @step.Results.Count. Попробуйте ещё раз!</span>
+                                            }
+                                        </div>
+
+                                        <div class="check-results">
+                                            @for (int c = 0; c < step.Results.Count; c++)
+                                            {
+                                                var r = step.Results[c];
+                                                <div class="check-item @(r.Passed ? "passed" : "failed")">
+                                                    <div class="check-item-head">
+                                                        <i class="fas @(r.Passed ? "fa-check-circle" : "fa-times-circle")"></i>
+                                                        <span class="check-title">Проверка @(c + 1): @(r.Passed ? "пройдена" : "не пройдена")</span>
+                                                    </div>
+                                                    <pre class="check-script">$ @r.Script</pre>
+                                                    <pre class="check-output">@r.Output</pre>
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="task-vm">
+                <div class="task-vm-title">
+                    <i class="fas fa-laptop-code"></i> Виртуальная машина (без сброса между шагами)
+                </div>
+                <VmTerminal Compact="true" ResetOnStart="false"
+                            OutputElementId="@($"terminal-output-lab-{_lab.Id}")" />
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int LabId { get; set; }
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    private class Step
+    {
+        public PracticeTask Task { get; set; } = default!;
+        public List<CheckResult> Results { get; set; } = new();
+        public bool Done => Results.Count > 0 && Results.All(r => r.Passed);
+    }
+
+    private Laboratory? _lab;
+    private List<Step> _steps = new();
+    private int _currentIndex;
+    private bool _loading = true;
+    private bool _isChecking = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_lab == null || _lab.Id != LabId)
+        {
+            await Load();
+        }
+    }
+
+    private async Task Load()
+    {
+        _loading = true;
+        _lab = await TaskService.GetLabByIdAsync(LabId);
+        _steps = new();
+        _currentIndex = 0;
+
+        if (_lab != null)
+        {
+            // Собираем задачи лабораторной: сначала по списку TaskIds,
+            // затем все остальные с LabId (на случай рассинхронизации)
+            var tasks = await TaskService.GetLabTasksAsync(_lab.Id);
+            var ordered = _lab.GetTaskIds()
+                .Select(id => tasks.FirstOrDefault(t => t.Id == id))
+                .Where(t => t != null)
+                .Cast<PracticeTask>()
+                .ToList();
+            foreach (var t in tasks.Where(t => !ordered.Contains(t)))
+                ordered.Add(t);
+
+            _steps = ordered.Select(t => new Step { Task = t }).ToList();
+        }
+
+        _loading = false;
+        StateHasChanged();
+    }
+
+    private void SelectStep(int index)
+    {
+        _currentIndex = index;
+    }
+
+    private async Task RunChecks()
+    {
+        if (_lab == null || !VmService.IsRunning) return;
+        if (_currentIndex < 0 || _currentIndex >= _steps.Count) return;
+
+        var step = _steps[_currentIndex];
+        _isChecking = true;
+        step.Results.Clear();
+        StateHasChanged();
+
+        // Даем терминалу ВМ договорить последние команды
+        await Task.Delay(300);
+
+        step.Results = await TaskService.RunChecksAsync(step.Task);
+
+        _isChecking = false;
+
+        // Если шаг пройден и есть следующий — автоматически переходим к нему
+        if (step.Done && _currentIndex < _steps.Count - 1)
+        {
+            _currentIndex++;
+        }
+
+        StateHasChanged();
+    }
+}

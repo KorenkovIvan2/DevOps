@@ -7,7 +7,7 @@
 <div class="page-admin">
     <div class="admin-header">
         <h1><i class="fas fa-user-shield"></i> Администратор</h1>
-        <p>Управление задачами: создание, редактирование и удаление</p>
+        <p>Управление задачами и лабораторными: создание, редактирование и удаление</p>
     </div>
 
     @if (!_editing)
@@ -16,6 +16,9 @@
             <button class="btn btn-primary" @onclick="StartCreate">
                 <i class="fas fa-plus"></i> Создать задачу
             </button>
+            <a class="btn btn-secondary" href="/admin/labs">
+                <i class="fas fa-flask"></i> Лабораторные
+            </a>
         </div>
 
         @if (_tasks.Count == 0)
@@ -35,6 +38,7 @@
                         <th>Наименование</th>
                         <th>Описание</th>
                         <th>Проверки</th>
+                        <th>Тип</th>
                         <th>Действия</th>
                     </tr>
                 </thead>
@@ -46,6 +50,18 @@
                             <td class="cell-title">@task.Title</td>
                             <td class="cell-desc">@FirstLine(task.Description)</td>
                             <td><span class="badge">@task.GetCheckScripts().Count</span></td>
+                            <td>
+                                @if (task.LabId != null)
+                                {
+                                    <a class="badge lab-badge" href="/labs/@task.LabId" title="Открыть лабораторную">
+                                        <i class="fas fa-flask"></i> лабораторная #@task.LabId · шаг @task.LabOrder
+                                    </a>
+                                }
+                                else
+                                {
+                                    <span class="badge">самостоятельная</span>
+                                }
+                            </td>
                             <td class="cell-actions">
                                 <a class="btn btn-secondary btn-sm" href="/tasks/@task.Id" title="Открыть"><i class="fas fa-eye"></i></a>
                                 <button class="btn btn-warning btn-sm" @onclick="() => StartEdit(task)" title="Редактировать"><i class="fas fa-edit"></i></button>

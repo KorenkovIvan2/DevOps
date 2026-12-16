@@ -1,0 +1,252 @@
+@page "/admin/labs"
+@rendermode InteractiveServer
+@using StartDevOps.Services
+@using StartDevOps.Models
+@inject TaskService TaskService
+
+<div class="page-admin">
+    <div class="admin-header">
+        <h1><i class="fas fa-flask"></i> Лабораторные</h1>
+        <p>Лабораторная — группа задач, для которых ВМ не очищается: решение новой задачи базируется на предыдущей</p>
+    </div>
+
+    <div class="admin-toolbar">
+        @if (!_editing)
+        {
+            <button class="btn btn-primary" @onclick="StartCreate">
+                <i class="fas fa-plus"></i> Создать лабораторную
+            </button>
+        }
+        <a class="btn btn-secondary" href="/admin"><i class="fas fa-tasks"></i> К задачам</a>
+    </div>
+
+    @if (!_editing)
+    {
+        @if (_labs.Count == 0)
+        {
+            <div class="tasks-empty">
+                <i class="fas fa-inbox"></i>
+                <h2>Лабораторных пока нет</h2>
+                <p>Нажмите «Создать лабораторную», чтобы добавить первую</p>
+            </div>
+        }
+        else
+        {
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Наименование</th>
+                        <th>Описание</th>
+                        <th>Задачи</th>
+                        <th>Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var lab in _labs)
+                    {
+                        <tr>
+                            <td>@lab.Id</td>
+                            <td class="cell-title">@lab.Title</td>
+                            <td class="cell-desc">@FirstLine(lab.Description)</td>
+                            <td><span class="badge">@lab.GetTaskIds().Count</span></td>
+                            <td class="cell-actions">
+                                <a class="btn btn-secondary btn-sm" href="/labs/@lab.Id" title="Открыть"><i class="fas fa-eye"></i></a>
+                                <button class="btn btn-warning btn-sm" @onclick="() => StartEdit(lab)" title="Редактировать"><i class="fas fa-edit"></i></button>
+                                <button class="btn btn-danger btn-sm" @onclick="() => ConfirmDelete(lab)" title="Удалить"><i class="fas fa-trash"></i></button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @if (_deleteLab != null)
+        {
+            <div class="modal-overlay" @onclick="CancelDelete">
+                <div class="modal" @onclick:stopPropagation="true">
+                    <h3><i class="fas fa-exclamation-triangle"></i> Удалить лабораторную?</h3>
+                    <p>Лабораторная «@(_deleteLab.Title)» будет удалена.
+                        Её задачи станут обычными самостоятельными задачами.</p>
+                    <div class="modal-actions">
+                        <button class="btn btn-secondary" @onclick="CancelDelete">Отмена</button>
+                        <button class="btn btn-danger" @onclick="DoDelete"><i class="fas fa-trash"></i> Удалить</button>
+                    </div>
+                </div>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="task-editor">
+            <h2>@(_form.Id == 0 ? "Новая лабораторная" : $"Редактирование лабораторной #@_form.Id")</h2>
+
+            <label class="field">
+                <span>Наименование</span>
+                <input type="text" @bind="_form.Title" placeholder="Например: Работа с файлами" />
+            </label>
+
+            <label class="field">
+                <span>Описание</span>
+                <textarea rows="5" @bind="_form.Description"
+                          placeholder="Общий контекст лабораторной, что изучаем..."></textarea>
+            </label>
+
+            <div class="field">
+                <span>Задачи лабораторной (в порядке выполнения)</span>
+                <p class="field-hint">Выберите задачи, которые войдут в лабораторную. Они перестанут
+                    отображаться в общем списке задач и будут доступны только внутри лабораторной.
+                    ВМ между задачами лабораторной <b>не очищается</b>.</p>
+
+                @if (_allTasks.Count == 0)
+                {
+                    <p class="field-hint">Нет доступных задач. Сначала создайте задачи в
+                        <a href="/admin"><i class="fas fa-user-shield"></i> Администраторе</a>.</p>
+                }
+
+                <div class="lab-task-picker">
+                    @foreach (var t in _allTasks)
+                    {
+                        var task = t;
+                        var selected = _selectedIds.Contains(task.Id);
+                        var order = _selectedIds.IndexOf(task.Id);
+                        <label class="lab-task-option @(selected ? "selected" : "")">
+                            <input type="checkbox" checked="@selected"
+                                   @onchange="@(e => ToggleTask(task.Id, e.Value is bool b && b))" />
+                            <span class="lab-task-order">@(selected ? (order + 1).ToString() : "—")</span>
+                            <span class="lab-task-title">@task.Title</span>
+                            @if (task.LabId != null && task.LabId != _form.Id)
+                            {
+                                <span class="badge">в др. лабораторной</span>
+                            }
+                        </label>
+                    }
+                </div>
+            </div>
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="admin-error"><i class="fas fa-exclamation-circle"></i> @_error</div>
+            }
+
+            <div class="editor-actions">
+                <button class="btn btn-success" @onclick="Save">
+                    <i class="fas fa-save"></i> Сохранить
+                </button>
+                <button class="btn btn-secondary" @onclick="CancelEdit">Отмена</button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Laboratory> _labs = new();
+    private List<PracticeTask> _allTasks = new();
+    private Laboratory _form = new();
+    private List<int> _selectedIds = new();
+    private bool _editing = false;
+    private string _error = "";
+    private Laboratory? _deleteLab;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        _labs = await TaskService.GetLabsAsync();
+        _allTasks = await TaskService.GetAllAsync();
+    }
+
+    private void StartCreate()
+    {
+        _form = new Laboratory();
+        _selectedIds = new List<int>();
+        _error = "";
+        _editing = true;
+    }
+
+    private void StartEdit(Laboratory lab)
+    {
+        _form = new Laboratory
+        {
+            Id = lab.Id,
+            Title = lab.Title,
+            Description = lab.Description,
+            TaskIdsJson = lab.TaskIdsJson
+        };
+        _selectedIds = lab.GetTaskIds();
+        _error = "";
+        _editing = true;
+    }
+
+    private void CancelEdit()
+    {
+        _editing = false;
+        _error = "";
+    }
+
+    private void ToggleTask(int taskId, bool add)
+    {
+        if (add)
+        {
+            if (!_selectedIds.Contains(taskId)) _selectedIds.Add(taskId);
+        }
+        else
+        {
+            _selectedIds.Remove(taskId);
+        }
+    }
+
+    private async Task Save()
+    {
+        _error = "";
+        if (string.IsNullOrWhiteSpace(_form.Title))
+        {
+            _error = "Укажите наименование лабораторной";
+            return;
+        }
+        if (_selectedIds.Count == 0)
+        {
+            _error = "Выберите хотя бы одну задачу";
+            return;
+        }
+
+        _form.TaskIds = _selectedIds;
+
+        if (_form.Id == 0)
+        {
+            await TaskService.CreateLabAsync(_form);
+        }
+        else
+        {
+            await TaskService.UpdateLabAsync(_form);
+        }
+
+        await Load();
+        _editing = false;
+    }
+
+    private void ConfirmDelete(Laboratory lab) => _deleteLab = lab;
+
+    private void CancelDelete() => _deleteLab = null;
+
+    private async Task DoDelete()
+    {
+        if (_deleteLab != null)
+        {
+            await TaskService.DeleteLabAsync(_deleteLab.Id);
+            await Load();
+        }
+        _deleteLab = null;
+    }
+
+    private static string FirstLine(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        var idx = text.IndexOf('\n');
+        var line = idx > 0 ? text.Substring(0, idx) : text;
+        return line.Length > 60 ? line.Substring(0, 60) + "..." : line;
+    }
+}

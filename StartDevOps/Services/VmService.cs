@@ -27,7 +27,21 @@ public class VmService : IDisposable
     public event Action? OnStatusChanged;
     public event Action<string>? OnOutputReceived;
 
+    /// <summary>
+    /// Запуск «новой» ВМ: рабочая директория полностью пересоздаётся,
+    /// поэтому каждая самостоятельная задача стартует с чистого окружения.
+    /// </summary>
     public async Task<VmSession> StartAsync()
+        => await StartInternalAsync(resetWorkspace: true);
+
+    /// <summary>
+    /// Запуск ВМ без очистки рабочей директории (используется лабораторными,
+    /// где решение следующей задачи базируется на решении предыдущей).
+    /// </summary>
+    public async Task<VmSession> StartKeepStateAsync()
+        => await StartInternalAsync(resetWorkspace: false);
+
+    private async Task<VmSession> StartInternalAsync(bool resetWorkspace)
     {
         var workDir = _configuration["VmSettings:WorkingDirectory"] ?? "/tmp/vm-workspace";
         
@@ -39,6 +53,15 @@ public class VmService : IDisposable
             
             if (!Directory.Exists(workDir))
                 Directory.CreateDirectory(workDir);
+
+            // Новая задача должна стартовать на «новой» машине: полностью
+            // пересоздаём рабочую директорию. Для лабораторных
+            // (resetWorkspace=false) состояние сохраняется.
+            if (resetWorkspace)
+            {
+                try { Directory.Delete(workDir, recursive: true); } catch { }
+                Directory.CreateDirectory(workDir);
+            }
 
             _shellProcess = new Process
             {
