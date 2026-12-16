@@ -1,0 +1,73 @@
+@implements IDisposable
+
+<nav class="sidebar @(_isExpanded ? "expanded" : "")"
+     @onmouseenter="Expand"
+     @onmouseleave="Collapse">
+
+    <div class="sidebar-header">
+        <div class="logo">
+            <i class="fas fa-terminal"></i>
+        </div>
+        <span class="logo-text">StartDevOps</span>
+    </div>
+
+    <div class="nav-items">
+        <NavLink href="/" class="nav-item" Match="NavLinkMatch.All">
+            <i class="fas fa-home"></i>
+            <span class="nav-label">Главная</span>
+        </NavLink>
+
+        <NavLink href="/profile" class="nav-item">
+            <i class="fas fa-user-circle"></i>
+            <span class="nav-label">Профиль</span>
+        </NavLink>
+
+        <NavLink href="/practice" class="nav-item">
+            <i class="fas fa-laptop-code"></i>
+            <span class="nav-label">Практика</span>
+        </NavLink>
+
+        <NavLink href="/tasks" class="nav-item">
+            <i class="fas fa-tasks"></i>
+            <span class="nav-label">Задачи</span>
+        </NavLink>
+
+        <div class="nav-divider"></div>
+
+        <NavLink href="/lessons" class="nav-item">
+            <i class="fas fa-book"></i>
+            <span class="nav-label">Уроки</span>
+        </NavLink>
+
+        <NavLink href="/cheatsheet" class="nav-item">
+            <i class="fas fa-file-alt"></i>
+            <span class="nav-label">Шпаргалка</span>
+        </NavLink>
+
+        <NavLink href="/admin" class="nav-item">
+            <i class="fas fa-user-shield"></i>
+            <span class="nav-label">Администратор</span>
+        </NavLink>
+
+        <NavLink href="/settings" class="nav-item">
+            <i class="fas fa-cog"></i>
+            <span class="nav-label">Настройки</span>
+        </NavLink>
+    </div>
+
+    <div class="sidebar-footer">
+        <div class="nav-item">
+            <i class="fas fa-info-circle"></i>
+            <span class="nav-label">v1.0.0</span>
+        </div>
+    </div>
+</nav>
+
+@code {
+    private bool _isExpanded = false;
+
+    private void Expand() => _isExpanded = true;
+    private void Collapse() => _isExpanded = false;
+
+    public void Dispose() { }
+}

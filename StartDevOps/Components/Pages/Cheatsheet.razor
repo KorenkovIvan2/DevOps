@@ -1,0 +1,45 @@
+@page "/cheatsheet"
+
+<div class="page-home">
+    <div class="practice-header">
+        <h1><i class="fas fa-file-alt" style="color: var(--accent-primary);"></i> Шпаргалка</h1>
+        <p>Быстрый справочник по основным командам Linux.</p>
+    </div>
+
+    <div class="profile-section">
+        <h2>Файловая система</h2>
+        <div class="progress-list" style="font-family: 'JetBrains Mono', monospace; font-size: 0.85rem;">
+            <div><code style="color: var(--accent-primary);">ls -la</code> — список файлов с деталями</div>
+            <div><code style="color: var(--accent-primary);">cd /path</code> — сменить директорию</div>
+            <div><code style="color: var(--accent-primary);">pwd</code> — текущая директория</div>
+            <div><code style="color: var(--accent-primary);">mkdir name</code> — создать папку</div>
+            <div><code style="color: var(--accent-primary);">cp src dest</code> — копировать</div>
+            <div><code style="color: var(--accent-primary);">mv src dest</code> — переместить/переименовать</div>
+            <div><code style="color: var(--accent-primary);">rm -rf dir</code> — удалить рекурсивно</div>
+            <div><code style="color: var(--accent-primary);">chmod 755 file</code> — изменить права</div>
+        </div>
+    </div>
+
+    <div class="profile-section">
+        <h2>Система</h2>
+        <div class="progress-list" style="font-family: 'JetBrains Mono', monospace; font-size: 0.85rem;">
+            <div><code style="color: var(--accent-primary);">top / htop</code> — мониторинг процессов</div>
+            <div><code style="color: var(--accent-primary);">df -h</code> — использование диска</div>
+            <div><code style="color: var(--accent-primary);">free -m</code> — использование памяти</div>
+            <div><code style="color: var(--accent-primary);">uname -a</code> — информация о системе</div>
+            <div><code style="color: var(--accent-primary);">systemctl status service</code> — статус сервиса</div>
+            <div><code style="color: var(--accent-primary);">journalctl -u service</code> — логи сервиса</div>
+        </div>
+    </div>
+
+    <div class="profile-section">
+        <h2>Сеть</h2>
+        <div class="progress-list" style="font-family: 'JetBrains Mono', monospace; font-size: 0.85rem;">
+            <div><code style="color: var(--accent-primary);">ip addr</code> — IP адреса</div>
+            <div><code style="color: var(--accent-primary);">ping host</code> — проверка связи</div>
+            <div><code style="color: var(--accent-primary);">ss -tulpn</code> — открытые порты</div>
+            <div><code style="color: var(--accent-primary);">curl url</code> — HTTP запрос</div>
+            <div><code style="color: var(--accent-primary);">dig domain</code> — DNS lookup</div>
+        </div>
+    </div>
+</div>

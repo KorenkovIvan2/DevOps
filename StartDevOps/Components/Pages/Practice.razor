@@ -1,0 +1,361 @@
+@page "/practice"
+@rendermode InteractiveServer
+@using StartDevOps.Services
+@inject VmService VmService
+@inject TerminalService TerminalService
+@implements IDisposable
+
+<div class="page-practice">
+    <div class="practice-header">
+        <h1><i class="fas fa-laptop-code"></i> Практика</h1>
+        <p>Запустите виртуальную машину и практикуйтесь в работе с Linux</p>
+    </div>
+
+    <div class="vm-control-panel">
+        <div class="vm-status @GetStatusClass()">
+            <div class="status-indicator"></div>
+            <span>@GetStatusText()</span>
+        </div>
+
+        @if (_timeRemaining > TimeSpan.Zero && VmService.IsRunning)
+        {
+            <div class="vm-timer">
+                <i class="fas fa-clock"></i>
+                <span>Автоотключение через: @FormatTime(_timeRemaining)</span>
+            </div>
+        }
+
+        <div class="vm-actions">
+            @if (!VmService.IsRunning)
+            {
+                <button class="btn btn-success" @onclick="StartVm" disabled="@_isStarting">
+                    <i class="fas fa-power-off"></i>
+                    @(_isStarting ? "Запуск..." : "Запустить ВМ")
+                </button>
+            }
+            else
+            {
+                <button class="btn btn-warning" @onclick="RestartVm" disabled="@_isRestarting">
+                    <i class="fas fa-redo"></i>
+                    @(_isRestarting ? "Перезагрузка..." : "Перезапустить")
+                </button>
+                <button class="btn btn-danger" @onclick="StopVm" disabled="@_isStopping">
+                    <i class="fas fa-stop"></i>
+                    @(_isStopping ? "Остановка..." : "Выключить")
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (VmService.IsRunning)
+    {
+        <div class="vm-info-panel">
+            <div class="vm-info-item">
+                <i class="fas fa-microchip"></i>
+                <span>CPU: 2 cores</span>
+            </div>
+            <div class="vm-info-item">
+                <i class="fas fa-memory"></i>
+                <span>RAM: 2 GB</span>
+            </div>
+            <div class="vm-info-item">
+                <i class="fas fa-hdd"></i>
+                <span>Disk: 20 GB</span>
+            </div>
+            <div class="vm-info-item">
+                <i class="fab fa-linux"></i>
+                <span>Fedora Linux 39</span>
+            </div>
+        </div>
+
+        <div class="terminal-container" @ref="_terminalContainer">
+            <div class="terminal-header">
+                <div class="terminal-title">
+                    <i class="fas fa-terminal"></i>
+                    <span>student@startdevops: ~</span>
+                </div>
+                <div class="terminal-controls">
+                    <button class="term-btn minimize" title="Свернуть"><i class="fas fa-minus"></i></button>
+                    <button class="term-btn maximize" title="Развернуть" @onclick="ToggleFullscreen"><i class="fas fa-expand"></i></button>
+                    <button class="term-btn close" title="Очистить" @onclick="ClearTerminal"><i class="fas fa-times"></i></button>
+                </div>
+            </div>
+            <div class="terminal-body" id="terminal-output">
+                <div class="terminal-scroll" @ref="_terminalScroll">
+                    @foreach (var line in _outputLines)
+                    {
+                        <div class="terminal-line">@line</div>
+                    }
+                </div>
+            </div>
+            <div class="terminal-input-area">
+                <span class="prompt">[student@startdevops ~]$</span>
+                <input type="text"
+                       class="terminal-input"
+                       @bind="_currentCommand"
+                       @bind:event="oninput"
+                       @onkeydown="HandleKeyDown"
+                       placeholder="Введите команду..."
+                       id="terminal-input"
+                       autocomplete="off"
+                       spellcheck="false" />
+            </div>
+        </div>
+
+        <div class="quick-commands">
+            <h3><i class="fas fa-bolt"></i> Быстрые команды</h3>
+            <div class="command-chips">
+                <button class="chip" @onclick='() => QuickCommand("ls -la")'>ls -la</button>
+                <button class="chip" @onclick='() => QuickCommand("pwd")'>pwd</button>
+                <button class="chip" @onclick='() => QuickCommand("whoami")'>whoami</button>
+                <button class="chip" @onclick='() => QuickCommand("uname -a")'>uname -a</button>
+                <button class="chip" @onclick='() => QuickCommand("cat /etc/os-release")'>cat /etc/os-release</button>
+                <button class="chip" @onclick='() => QuickCommand("df -h")'>df -h</button>
+                <button class="chip" @onclick='() => QuickCommand("free -m")'>free -m</button>
+                <button class="chip" @onclick='() => QuickCommand("ps aux")'>ps aux</button>
+                <button class="chip" @onclick='() => QuickCommand("ip addr")'>ip addr</button>
+                <button class="chip" @onclick='() => QuickCommand("top -bn1 | head -20")'>top</button>
+                <button class="chip" @onclick='() => QuickCommand("systemctl list-units --type=service")'>systemctl</button>
+                <button class="chip" @onclick='() => QuickCommand("echo hello > test.txt && cat test.txt")'>echo &amp; cat</button>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="vm-offline">
+            <div class="offline-icon">
+                <i class="fas fa-server"></i>
+            </div>
+            <h2>Виртуальная машина выключена</h2>
+            <p>Нажмите кнопку "Запустить ВМ" чтобы начать практику</p>
+            <div class="offline-tips">
+                <h3><i class="fas fa-lightbulb"></i> Советы для начала:</h3>
+                <ul>
+                    <li>Попробуйте команду <code>ls -la</code> для просмотра файлов</li>
+                    <li>Используйте <code>pwd</code> чтобы узнать текущую директорию</li>
+                    <li>Команда <code>man &lt;команда&gt;</code> покажет справку</li>
+                    <li>ВМ автоматически выключится через 30 минут</li>
+                </ul>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private string _currentCommand = "";
+    private List<string> _outputLines = new();
+    private List<string> _commandHistory = new();
+    private int _historyIndex = -1;
+    private bool _isStarting = false;
+    private bool _isStopping = false;
+    private bool _isRestarting = false;
+    private TimeSpan _timeRemaining = TimeSpan.Zero;
+    private Timer? _countdownTimer;
+    private DateTime? _vmStartTime;
+    private ElementReference _terminalContainer;
+    private ElementReference _terminalScroll;
+
+    protected override void OnInitialized()
+    {
+        VmService.OnStatusChanged += OnVmStatusChanged;
+        VmService.OnOutputReceived += OnVmOutput;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await FocusTerminalInput();
+        }
+    }
+
+    private async Task StartVm()
+    {
+        _isStarting = true;
+        StateHasChanged();
+
+        try
+        {
+            _outputLines.Clear();
+            await VmService.StartAsync();
+            _vmStartTime = DateTime.UtcNow;
+            _timeRemaining = TimeSpan.FromMinutes(30);
+
+            _countdownTimer = new Timer(_ =>
+            {
+                if (_vmStartTime.HasValue)
+                {
+                    var elapsed = DateTime.UtcNow - _vmStartTime.Value;
+                    _timeRemaining = TimeSpan.FromMinutes(30) - elapsed;
+                    if (_timeRemaining < TimeSpan.Zero)
+                        _timeRemaining = TimeSpan.Zero;
+                    InvokeAsync(StateHasChanged);
+                }
+            }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+
+            await FocusTerminalInput();
+        }
+        catch (Exception ex)
+        {
+            _outputLines.Add($"Ошибка запуска: {ex.Message}");
+        }
+        finally
+        {
+            _isStarting = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RestartVm()
+    {
+        _isRestarting = true;
+        StateHasChanged();
+
+        _outputLines.Clear();
+        _outputLines.Add("--- Перезагрузка виртуальной машины ---");
+        await VmService.RestartAsync();
+        _vmStartTime = DateTime.UtcNow;
+        _timeRemaining = TimeSpan.FromMinutes(30);
+
+        _isRestarting = false;
+        StateHasChanged();
+        await FocusTerminalInput();
+    }
+
+    private async Task StopVm()
+    {
+        _isStopping = true;
+        StateHasChanged();
+
+        _outputLines.Add("--- Выключение виртуальной машины ---");
+        await VmService.StopAsync();
+        _countdownTimer?.Dispose();
+        _vmStartTime = null;
+        _timeRemaining = TimeSpan.Zero;
+
+        _isStopping = false;
+        StateHasChanged();
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_currentCommand))
+        {
+            var command = _currentCommand.Trim();
+            _currentCommand = "";
+
+            _outputLines.Add($"[student@startdevops ~]$ {command}");
+
+            // Add to history
+            _commandHistory.Add(command);
+            _historyIndex = _commandHistory.Count;
+
+            await TerminalService.ExecuteCommandAsync(command);
+
+            // Small delay to let output come through
+            await Task.Delay(100);
+            await ScrollToBottom();
+        }
+        else if (e.Key == "ArrowUp")
+        {
+            if (_commandHistory.Count > 0 && _historyIndex > 0)
+            {
+                _historyIndex--;
+                _currentCommand = _commandHistory[_historyIndex];
+            }
+        }
+        else if (e.Key == "ArrowDown")
+        {
+            if (_historyIndex < _commandHistory.Count - 1)
+            {
+                _historyIndex++;
+                _currentCommand = _commandHistory[_historyIndex];
+            }
+            else
+            {
+                _historyIndex = _commandHistory.Count;
+                _currentCommand = "";
+            }
+        }
+        else if (e.Key == "l" && e.CtrlKey)
+        {
+            _outputLines.Clear();
+        }
+    }
+
+    private async Task QuickCommand(string command)
+    {
+        if (!VmService.IsRunning) return;
+
+        _outputLines.Add($"[student@startdevops ~]$ {command}");
+        await TerminalService.ExecuteCommandAsync(command);
+        await Task.Delay(100);
+        await ScrollToBottom();
+    }
+
+    private void ClearTerminal()
+    {
+        _outputLines.Clear();
+        TerminalService.ClearBuffer();
+    }
+
+    private async Task ToggleFullscreen()
+    {
+        // JS interop for fullscreen
+    }
+
+    private async Task ScrollToBottom()
+    {
+        try
+        {
+            // Scroll terminal to bottom
+        }
+        catch { }
+    }
+
+    private async Task FocusTerminalInput()
+    {
+        await Task.Delay(100);
+        // Focus via JS interop
+    }
+
+    private void OnVmStatusChanged()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnVmOutput(string output)
+    {
+        _outputLines.Add(output);
+        if (_outputLines.Count > 2000)
+            _outputLines.RemoveRange(0, 500);
+        InvokeAsync(StateHasChanged);
+    }
+
+    private string GetStatusClass()
+    {
+        if (_isStarting || _isRestarting) return "starting";
+        if (_isStopping) return "stopping";
+        return VmService.IsRunning ? "running" : "stopped";
+    }
+
+    private string GetStatusText()
+    {
+        if (_isStarting) return "Запуск...";
+        if (_isRestarting) return "Перезагрузка...";
+        if (_isStopping) return "Остановка...";
+        return VmService.IsRunning ? "Работает" : "Остановлена";
+    }
+
+    private string FormatTime(TimeSpan time)
+    {
+        return $"{(int)time.TotalMinutes:D2}:{time.Seconds:D2}";
+    }
+
+    public void Dispose()
+    {
+        VmService.OnStatusChanged -= OnVmStatusChanged;
+        VmService.OnOutputReceived -= OnVmOutput;
+        _countdownTimer?.Dispose();
+    }
+}

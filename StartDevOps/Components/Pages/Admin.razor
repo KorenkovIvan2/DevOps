@@ -1,0 +1,234 @@
+@page "/admin"
+@rendermode InteractiveServer
+@using StartDevOps.Services
+@using StartDevOps.Models
+@inject TaskService TaskService
+
+<div class="page-admin">
+    <div class="admin-header">
+        <h1><i class="fas fa-user-shield"></i> Администратор</h1>
+        <p>Управление задачами: создание, редактирование и удаление</p>
+    </div>
+
+    @if (!_editing)
+    {
+        <div class="admin-toolbar">
+            <button class="btn btn-primary" @onclick="StartCreate">
+                <i class="fas fa-plus"></i> Создать задачу
+            </button>
+        </div>
+
+        @if (_tasks.Count == 0)
+        {
+            <div class="tasks-empty">
+                <i class="fas fa-inbox"></i>
+                <h2>Задач пока нет</h2>
+                <p>Нажмите «Создать задачу», чтобы добавить первую задачу</p>
+            </div>
+        }
+        else
+        {
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Наименование</th>
+                        <th>Описание</th>
+                        <th>Проверки</th>
+                        <th>Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var task in _tasks)
+                    {
+                        <tr>
+                            <td>@task.Id</td>
+                            <td class="cell-title">@task.Title</td>
+                            <td class="cell-desc">@FirstLine(task.Description)</td>
+                            <td><span class="badge">@task.GetCheckScripts().Count</span></td>
+                            <td class="cell-actions">
+                                <a class="btn btn-secondary btn-sm" href="/tasks/@task.Id" title="Открыть"><i class="fas fa-eye"></i></a>
+                                <button class="btn btn-warning btn-sm" @onclick="() => StartEdit(task)" title="Редактировать"><i class="fas fa-edit"></i></button>
+                                <button class="btn btn-danger btn-sm" @onclick="() => ConfirmDelete(task)" title="Удалить"><i class="fas fa-trash"></i></button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @if (_deleteTask != null)
+        {
+            <div class="modal-overlay" @onclick="CancelDelete">
+                <div class="modal" @onclick:stopPropagation="true">
+                    <h3><i class="fas fa-exclamation-triangle"></i> Удалить задачу?</h3>
+                    <p>Задача «@(_deleteTask.Title)» будет удалена безвозвратно.</p>
+                    <div class="modal-actions">
+                        <button class="btn btn-secondary" @onclick="CancelDelete">Отмена</button>
+                        <button class="btn btn-danger" @onclick="DoDelete"><i class="fas fa-trash"></i> Удалить</button>
+                    </div>
+                </div>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="task-editor">
+            <h2>@(_form.Id == 0 ? "Новая задача" : $"Редактирование задачи #@_form.Id")</h2>
+
+            <label class="field">
+                <span>Наименование</span>
+                <input type="text" @bind="_form.Title" placeholder="Например: Создание папки" />
+            </label>
+
+            <label class="field">
+                <span>Описание требования</span>
+                <textarea rows="6" @bind="_form.Description" placeholder="Что должен сделать студент..."></textarea>
+            </label>
+
+            <div class="field">
+                <span>Bash-скрипты для проверки ответа</span>
+                <p class="field-hint">Каждый скрипт выполняется отдельно через <code>bash -c</code> в рабочей директории ВМ.
+                    Скрипт считается пройденным, если завершается с кодом 0.</p>
+
+                @for (int i = 0; i < _scripts.Count; i++)
+                {
+                    var index = i;
+                    <div class="script-row">
+                        <div class="script-label">Проверка @(index + 1)</div>
+                        <textarea rows="3"
+                                  class="script-input"
+                                  value="@_scripts[index]"
+                                  @oninput="@(e => _scripts[index] = e.Value?.ToString() ?? string.Empty)"
+                                  placeholder="Например: [ -d &quot;$HOME/projects&quot; ]"></textarea>
+                        <button class="btn btn-danger btn-sm script-remove"
+                                @onclick="() => RemoveScript(index)"
+                                title="Удалить скрипт"><i class="fas fa-times"></i></button>
+                    </div>
+                }
+
+                <button class="btn btn-secondary btn-sm" @onclick="AddScript">
+                    <i class="fas fa-plus"></i> Добавить скрипт проверки
+                </button>
+            </div>
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="admin-error"><i class="fas fa-exclamation-circle"></i> @_error</div>
+            }
+
+            <div class="editor-actions">
+                <button class="btn btn-success" @onclick="Save">
+                    <i class="fas fa-save"></i> Сохранить
+                </button>
+                <button class="btn btn-secondary" @onclick="CancelEdit">Отмена</button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<PracticeTask> _tasks = new();
+    private PracticeTask _form = new();
+    private List<string> _scripts = new();
+    private bool _editing = false;
+    private string _error = "";
+    private PracticeTask? _deleteTask;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTasks();
+    }
+
+    private async Task LoadTasks()
+    {
+        _tasks = await TaskService.GetAllAsync();
+    }
+
+    private void StartCreate()
+    {
+        _form = new PracticeTask();
+        _scripts = new List<string> { "" };
+        _error = "";
+        _editing = true;
+    }
+
+    private void StartEdit(PracticeTask task)
+    {
+        _form = new PracticeTask
+        {
+            Id = task.Id,
+            Title = task.Title,
+            Description = task.Description,
+            CheckScriptsJson = task.CheckScriptsJson
+        };
+        _scripts = task.GetCheckScripts();
+        if (_scripts.Count == 0) _scripts.Add("");
+        _error = "";
+        _editing = true;
+    }
+
+    private void CancelEdit()
+    {
+        _editing = false;
+        _error = "";
+    }
+
+    private void AddScript() => _scripts.Add("");
+
+    private void RemoveScript(int index)
+    {
+        if (_scripts.Count > 1) _scripts.RemoveAt(index);
+    }
+
+    private async Task Save()
+    {
+        _error = "";
+        if (string.IsNullOrWhiteSpace(_form.Title))
+        {
+            _error = "Укажите наименование задачи";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_form.Description))
+        {
+            _error = "Укажите описание требования";
+            return;
+        }
+
+        _form.CheckScripts = _scripts.Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+
+        if (_form.Id == 0)
+        {
+            await TaskService.CreateAsync(_form);
+        }
+        else
+        {
+            await TaskService.UpdateAsync(_form);
+        }
+
+        await LoadTasks();
+        _editing = false;
+    }
+
+    private void ConfirmDelete(PracticeTask task) => _deleteTask = task;
+
+    private void CancelDelete() => _deleteTask = null;
+
+    private async Task DoDelete()
+    {
+        if (_deleteTask != null)
+        {
+            await TaskService.DeleteAsync(_deleteTask.Id);
+            await LoadTasks();
+        }
+        _deleteTask = null;
+    }
+
+    private static string FirstLine(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        var idx = text.IndexOf('\n');
+        var line = idx > 0 ? text.Substring(0, idx) : text;
+        return line.Length > 60 ? line.Substring(0, 60) + "..." : line;
+    }
+}

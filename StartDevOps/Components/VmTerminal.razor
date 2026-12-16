@@ -1,0 +1,299 @@
+@rendermode InteractiveServer
+@using StartDevOps.Services
+@implements IDisposable
+
+<div class="vm-terminal-widget">
+    <div class="vm-control-panel vm-control-compact">
+        <div class="vm-status @GetStatusClass()">
+            <div class="status-indicator"></div>
+            <span>@GetStatusText()</span>
+        </div>
+
+        @if (_timeRemaining > TimeSpan.Zero && VmService.IsRunning)
+        {
+            <div class="vm-timer">
+                <i class="fas fa-clock"></i>
+                <span>@FormatTime(_timeRemaining)</span>
+            </div>
+        }
+
+        <div class="vm-actions">
+            @if (!VmService.IsRunning)
+            {
+                <button class="btn btn-success btn-sm" @onclick="StartVm" disabled="@_isStarting">
+                    <i class="fas fa-power-off"></i>
+                    @(_isStarting ? "Запуск..." : "Запустить ВМ")
+                </button>
+            }
+            else
+            {
+                <button class="btn btn-warning btn-sm" @onclick="RestartVm" disabled="@_isRestarting">
+                    <i class="fas fa-redo"></i>
+                </button>
+                <button class="btn btn-danger btn-sm" @onclick="StopVm" disabled="@_isStopping">
+                    <i class="fas fa-stop"></i>
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (VmService.IsRunning)
+    {
+        <div class="terminal-container">
+            <div class="terminal-header">
+                <div class="terminal-title">
+                    <i class="fas fa-terminal"></i>
+                    <span>student@startdevops: ~</span>
+                </div>
+                <div class="terminal-controls">
+                    <button class="term-btn close" title="Очистить" @onclick="ClearTerminal"><i class="fas fa-times"></i></button>
+                </div>
+            </div>
+            <div class="terminal-body @(Compact ? "terminal-body-compact" : "")" id="@OutputElementId">
+                <div class="terminal-scroll">
+                    @foreach (var line in _outputLines)
+                    {
+                        <div class="terminal-line">@line</div>
+                    }
+                </div>
+            </div>
+            <div class="terminal-input-area">
+                <span class="prompt">[student@startdevops ~]$</span>
+                <input type="text"
+                       class="terminal-input"
+                       @bind="_currentCommand"
+                       @bind:event="oninput"
+                       @onkeydown="HandleKeyDown"
+                       placeholder="Введите команду..."
+                       autocomplete="off"
+                       spellcheck="false" />
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="vm-offline vm-offline-compact">
+            <div class="offline-icon">
+                <i class="fas fa-server"></i>
+            </div>
+            <p>Виртуальная машина выключена. Нажмите «Запустить ВМ», чтобы выполнять задачу.</p>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>Более компактный вывод терминала (для боковых панелей)</summary>
+    [Parameter] public bool Compact { get; set; } = true;
+
+    /// <summary>Уникальный id блока вывода (для автоскролла, если используется JS)</summary>
+    [Parameter] public string OutputElementId { get; set; } = "terminal-output";
+
+    [Inject] private VmService VmService { get; set; } = default!;
+    [Inject] private TerminalService TerminalService { get; set; } = default!;
+
+    private string _currentCommand = "";
+    private List<string> _outputLines = new();
+    private List<string> _commandHistory = new();
+    private int _historyIndex = -1;
+    private bool _isStarting = false;
+    private bool _isStopping = false;
+    private bool _isRestarting = false;
+    private TimeSpan _timeRemaining = TimeSpan.Zero;
+    private Timer? _countdownTimer;
+    private DateTime? _vmStartTime;
+
+    protected override void OnInitialized()
+    {
+        VmService.OnStatusChanged += OnVmStatusChanged;
+        VmService.OnOutputReceived += OnVmOutput;
+
+        // Если ВМ уже запущена (например, со страницы «Практика»),
+        // показываем текущий таймер автоотключения
+        if (VmService.CurrentSession != null)
+        {
+            _vmStartTime = VmService.CurrentSession.StartedAt;
+            UpdateRemaining();
+        }
+    }
+
+    private async Task StartVm()
+    {
+        _isStarting = true;
+        StateHasChanged();
+
+        try
+        {
+            _outputLines.Clear();
+            await VmService.StartAsync();
+            _vmStartTime = DateTime.UtcNow;
+            UpdateRemaining();
+            EnsureTimer();
+        }
+        catch (Exception ex)
+        {
+            _outputLines.Add($"Ошибка запуска: {ex.Message}");
+        }
+        finally
+        {
+            _isStarting = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RestartVm()
+    {
+        _isRestarting = true;
+        StateHasChanged();
+
+        _outputLines.Clear();
+        _outputLines.Add("--- Перезагрузка виртуальной машины ---");
+        await VmService.RestartAsync();
+        _vmStartTime = DateTime.UtcNow;
+        UpdateRemaining();
+        EnsureTimer();
+
+        _isRestarting = false;
+        StateHasChanged();
+    }
+
+    private async Task StopVm()
+    {
+        _isStopping = true;
+        StateHasChanged();
+
+        _outputLines.Add("--- Выключение виртуальной машины ---");
+        await VmService.StopAsync();
+        _vmStartTime = null;
+        _timeRemaining = TimeSpan.Zero;
+
+        _isStopping = false;
+        StateHasChanged();
+    }
+
+    private void EnsureTimer()
+    {
+        _countdownTimer ??= new Timer(_ =>
+        {
+            UpdateRemaining();
+            if (_timeRemaining <= TimeSpan.Zero)
+            {
+                InvokeAsync(async () =>
+                {
+                    await VmService.StopAsync();
+                    StateHasChanged();
+                });
+            }
+            else
+            {
+                InvokeAsync(StateHasChanged);
+            }
+        }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    private void UpdateRemaining()
+    {
+        if (_vmStartTime.HasValue)
+        {
+            var elapsed = DateTime.UtcNow - _vmStartTime.Value;
+            _timeRemaining = TimeSpan.FromMinutes(30) - elapsed;
+            if (_timeRemaining < TimeSpan.Zero)
+                _timeRemaining = TimeSpan.Zero;
+        }
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_currentCommand))
+        {
+            var command = _currentCommand.Trim();
+            _currentCommand = "";
+
+            _outputLines.Add($"[student@startdevops ~]$ {command}");
+
+            _commandHistory.Add(command);
+            _historyIndex = _commandHistory.Count;
+
+            await TerminalService.ExecuteCommandAsync(command);
+            await Task.Delay(100);
+            await ScrollToBottom();
+        }
+        else if (e.Key == "ArrowUp")
+        {
+            if (_commandHistory.Count > 0 && _historyIndex > 0)
+            {
+                _historyIndex--;
+                _currentCommand = _commandHistory[_historyIndex];
+            }
+        }
+        else if (e.Key == "ArrowDown")
+        {
+            if (_historyIndex < _commandHistory.Count - 1)
+            {
+                _historyIndex++;
+                _currentCommand = _commandHistory[_historyIndex];
+            }
+            else
+            {
+                _historyIndex = _commandHistory.Count;
+                _currentCommand = "";
+            }
+        }
+        else if (e.Key == "l" && e.CtrlKey)
+        {
+            _outputLines.Clear();
+        }
+    }
+
+    private void ClearTerminal()
+    {
+        _outputLines.Clear();
+        TerminalService.ClearBuffer();
+    }
+
+    private async Task ScrollToBottom()
+    {
+        // Автоскролл выполняется на стороне JS (wwwroot/js/terminal.js),
+        // здесь оставлена задержка для поступления вывода команды
+        await Task.Delay(10);
+    }
+
+    private void OnVmStatusChanged()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnVmOutput(string output)
+    {
+        _outputLines.Add(output);
+        if (_outputLines.Count > 2000)
+            _outputLines.RemoveRange(0, 500);
+        InvokeAsync(StateHasChanged);
+    }
+
+    private string GetStatusClass()
+    {
+        if (_isStarting || _isRestarting) return "starting";
+        if (_isStopping) return "stopping";
+        return VmService.IsRunning ? "running" : "stopped";
+    }
+
+    private string GetStatusText()
+    {
+        if (_isStarting) return "Запуск...";
+        if (_isRestarting) return "Перезагрузка...";
+        if (_isStopping) return "Остановка...";
+        return VmService.IsRunning ? "ВМ работает" : "ВМ остановлена";
+    }
+
+    private string FormatTime(TimeSpan time)
+    {
+        return $"{(int)time.TotalMinutes:D2}:{time.Seconds:D2}";
+    }
+
+    public void Dispose()
+    {
+        VmService.OnStatusChanged -= OnVmStatusChanged;
+        VmService.OnOutputReceived -= OnVmOutput;
+        _countdownTimer?.Dispose();
+    }
+}
