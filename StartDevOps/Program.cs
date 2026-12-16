@@ -30,20 +30,32 @@ using (var scope = app.Services.CreateScope())
     using var db = dbFactory.CreateDbContext();
     db.Database.EnsureCreated();
 
-    // Ensure Tasks table exists for databases created before the Tasks feature
+    // Миграция для баз, созданных до появления полей лабораторных у задач
     try
     {
-        db.Database.ExecuteSqlRaw(@"CREATE TABLE IF NOT EXISTS ""Tasks"" (
-            ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_Tasks"" PRIMARY KEY AUTOINCREMENT,
+        db.Database.ExecuteSqlRaw(@"CREATE TABLE IF NOT EXISTS ""Laboratories"" (
+            ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_Laboratories"" PRIMARY KEY AUTOINCREMENT,
             ""Title"" TEXT NOT NULL,
             ""Description"" TEXT NOT NULL,
-            ""CheckScriptsJson"" TEXT NOT NULL,
+            ""TaskIdsJson"" TEXT NOT NULL,
             ""CreatedAt"" TEXT NOT NULL
         );");
     }
     catch { }
 
-    // Seed example task ("Создание папки") if no tasks exist
+    try
+    {
+        db.Database.ExecuteSqlRaw(@"ALTER TABLE ""Tasks"" ADD COLUMN ""LabId"" INTEGER;");
+    }
+    catch { }
+
+    try
+    {
+        db.Database.ExecuteSqlRaw(@"ALTER TABLE ""Tasks"" ADD COLUMN ""LabOrder"" INTEGER NOT NULL DEFAULT 0;");
+    }
+    catch { }
+
+    // Seed примеров (самостоятельная задача + лабораторная из трёх шагов)
     var taskService = scope.ServiceProvider.GetRequiredService<TaskService>();
     taskService.SeedExampleTaskAsync().GetAwaiter().GetResult();
 }

@@ -1310,3 +1310,132 @@ body {
     margin: 0;
     font-size: 0.9rem;
 }
+
+/* ---------- Лабораторные ---------- */
+
+.lab-card {
+    border-left: 3px solid #00b894;
+}
+
+.lab-card:hover {
+    border-color: #00b894;
+}
+
+.lab-icon {
+    color: #00b894 !important;
+}
+
+a.lab-badge,
+.badge.lab-badge {
+    background: rgba(0, 184, 148, 0.18);
+    color: #55e6c1;
+    text-decoration: none;
+}
+
+.lab-info-card {
+    margin-bottom: 1rem;
+}
+
+.lab-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.lab-step {
+    background: var(--bg-card);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.lab-step.active {
+    border-color: #00b894;
+}
+
+.lab-step.done .lab-step-num {
+    background: #00b894;
+    color: #08312a;
+}
+
+.lab-step-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.9rem 1.1rem;
+    cursor: pointer;
+}
+
+.lab-step-head:hover {
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.lab-step-num {
+    flex-shrink: 0;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    background: rgba(108, 92, 231, 0.25);
+    color: #a79bff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.lab-step-title {
+    flex: 1;
+    color: #fff;
+    font-weight: 500;
+}
+
+.lab-step-check {
+    color: #00b894;
+}
+
+.lab-step-body {
+    padding: 0 1.1rem 1.1rem;
+}
+
+/* Выбор задач при редактировании лабораторной (админ) */
+
+.lab-task-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-top: 0.5rem;
+}
+
+.lab-task-option {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    padding: 0.5rem 0.75rem;
+    cursor: pointer;
+    color: #cfd3ea;
+}
+
+.lab-task-option.selected {
+    border-color: #00b894;
+    background: rgba(0, 184, 148, 0.08);
+}
+
+.lab-task-option input[type="checkbox"] {
+    accent-color: #00b894;
+}
+
+.lab-task-order {
+    flex-shrink: 0;
+    width: 1.5rem;
+    text-align: center;
+    color: #55e6c1;
+    font-weight: 600;
+}
+
+.lab-task-title {
+    flex: 1;
+}
